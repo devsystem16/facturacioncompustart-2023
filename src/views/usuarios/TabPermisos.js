@@ -62,6 +62,7 @@ const CATALOGO_PERMISOS = [
   { codigo: 'facturas.reimprimir', modulo: 'Facturas', descripcion: 'Reimprimir factura' },
   { codigo: 'facturas.anular', modulo: 'Facturas', descripcion: 'Anular factura' },
   { codigo: 'facturas.editar-forma-pago', modulo: 'Facturas', descripcion: 'Editar forma de pago' },
+  { codigo: 'facturas.convertir-credito', modulo: 'Facturas', descripcion: 'Convertir factura a crédito' },
 
   { codigo: 'creditos.ver', modulo: 'Créditos', descripcion: 'Acceder al listado de créditos' },
   { codigo: 'creditos.abonar', modulo: 'Créditos', descripcion: 'Registrar abono a crédito' },

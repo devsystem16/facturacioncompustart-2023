@@ -57,7 +57,7 @@ const generarPermisosFallback = (tipoUsuario) => {
       'ingresos.ver', 'ingresos.crear', 'ingresos.editar-equipo', 'ingresos.editar-trabajo',
       'ingresos.editar-total', 'ingresos.editar-observacion', 'ingresos.abonar',
       'ingresos.eliminar', 'ingresos.imprimir', 'ingresos.ver-detalle', 'ingresos.facturar-ingreso',
-      'facturas.ver', 'facturas.reimprimir', 'facturas.anular',
+      'facturas.ver', 'facturas.reimprimir', 'facturas.anular', 'facturas.convertir-credito',
       'creditos.ver', 'creditos.abonar', 'creditos.ver-pagos', 'creditos.anular',
       'proformas.ver', 'proformas.crear', 'proformas.eliminar',
       'retiros.ver', 'retiros.ver-historico', 'retiros.crear', 'retiros.eliminar',

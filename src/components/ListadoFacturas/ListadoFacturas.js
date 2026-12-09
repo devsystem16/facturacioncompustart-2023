@@ -28,6 +28,7 @@ import CircularProgress from '@material-ui/core/CircularProgress';
 import BuscadorFacturas from './BuscadorFacturas';
 import { EstadisticasContext } from '../../../src/context/EstadisticasContext';
 import { FacturaContext } from '../../../src/context/FacturaContext';
+import { CreditoContext } from '../../context/CreditoContext';
 import Swal from 'sweetalert2';
 import { LoginContext } from '../../context/LoginContext';
 import SelectLimit from './SelectLimit';
@@ -288,6 +289,85 @@ function ModalEditarFormaPago({ open, onClose, row, onSuccess }) {
   );
 }
 
+const fechaEnDias = (dias) => {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+};
+
+function ModalConvertirCredito({ open, onClose, row, onSuccess }) {
+  const [fechaLimite, setFechaLimite] = useState(fechaEnDias(30));
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (open) setFechaLimite(fechaEnDias(30));
+  }, [open]);
+
+  const convertir = async () => {
+    setLoading(true);
+    try {
+      const resp = await API.post(`api/facturas/${row.id}/convertir-credito`, {
+        fecha_limite: fechaLimite || null
+      });
+      if (resp.data.estado === 200) {
+        Swal.fire('Convertida', resp.data.mensaje, 'success');
+        onSuccess();
+        onClose();
+      } else {
+        Swal.fire('Atención', resp.data.mensaje, 'warning');
+      }
+    } catch (error) {
+      const status = error.response?.status;
+      Swal.fire(
+        'Error',
+        status ? `Error ${status} al convertir la factura a crédito.` : 'No se pudo conectar con el servidor.',
+        'error'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Convertir a crédito - Factura #{row.id}</DialogTitle>
+      <DialogContent dividers>
+        <Box mb={2} p={1.5} style={{ backgroundColor: '#f5f5f5', borderRadius: 4 }}>
+          <Typography variant="body2"><strong>Cliente:</strong> {row.cliente}</Typography>
+          <Typography variant="body2"><strong>Total / Saldo del crédito:</strong> ${formatCurrencySimple(row.total)}</Typography>
+        </Box>
+        <Typography variant="caption" color="textSecondary" component="p" style={{ marginBottom: 12 }}>
+          Las formas de pago de contado registradas en esta factura se eliminarán y el cobro pasará a
+          controlarse por abonos en el módulo de Créditos.
+        </Typography>
+        <TextField
+          label="Fecha límite de pago"
+          type="date"
+          value={fechaLimite}
+          onChange={(e) => setFechaLimite(e.target.value)}
+          InputLabelProps={{ shrink: true }}
+          variant="outlined"
+          size="small"
+          fullWidth
+        />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={loading}>Cancelar</Button>
+        <Button
+          onClick={convertir}
+          color="primary"
+          variant="contained"
+          disabled={loading || !fechaLimite}
+        >
+          {loading ? 'Procesando...' : 'Convertir a crédito'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 function Row(props) {
   const { row, imprimirFactura } = props;
 
@@ -297,6 +377,10 @@ function Row(props) {
   const { fn_anularFactura, setIsReload } = useContext(EstadisticasContext);
   const { tienePermiso } = useContext(LoginContext);
   const [openEditFP, setOpenEditFP] = useState(false);
+  const [openCredito, setOpenCredito] = useState(false);
+  const { setRecargarListaCreditos } = useContext(CreditoContext);
+  const esConvertibleACredito =
+    !row.es_credito && (row.estado || '').toLowerCase() === 'cerrada';
   const [editandoObs, setEditandoObs] = useState(false);
   const [obsValue, setObsValue] = useState(row.observacion || '');
   const [savingObs, setSavingObs] = useState(false);
@@ -432,6 +516,14 @@ function Row(props) {
               title="Editar Forma de Pago"
               onClick={() => setOpenEditFP(true)}
               style={{ cursor: 'pointer', color: '#ff9800', marginLeft: 4 }}
+              fontSize="small"
+            />
+          )}
+          {tienePermiso('facturas.convertir-credito') && esConvertibleACredito && (
+            <CreditCardIcon
+              titleAccess="Convertir a Crédito"
+              onClick={() => setOpenCredito(true)}
+              style={{ cursor: 'pointer', color: '#7b1fa2', marginLeft: 4 }}
               fontSize="small"
             />
           )}
@@ -595,6 +687,18 @@ function Row(props) {
         row={row}
         onSuccess={() => setIsReload(true)}
       />
+
+      {esConvertibleACredito && (
+        <ModalConvertirCredito
+          open={openCredito}
+          onClose={() => setOpenCredito(false)}
+          row={row}
+          onSuccess={() => {
+            setIsReload(true);
+            setRecargarListaCreditos(true);
+          }}
+        />
+      )}
     </React.Fragment>
   );
 }

@@ -291,7 +291,7 @@ const LoginView = () => {
                       {'.'}
                     </Typography>
                     <Typography variant="body2" color="textSecondary" align="center">
-                      {'V 3.2.7'}
+                      {'V 3.3.7'}
 
                     </Typography>
                   </Box>
