@@ -55,8 +55,14 @@ export default function CircularIntegration() {
   const [success, setSuccess] = React.useState(false);
   const timer = React.useRef();
 
-  const { guardarFactura, setProductosFactura, setObservacion, setCredito } =
-    useContext(FacturaContext);
+  const {
+    guardarFactura,
+    setProductosFactura,
+    setObservacion,
+    setCredito,
+    facturaModificar,
+    validarModificacion
+  } = useContext(FacturaContext);
   const { setCurrentCliente } = useContext(ClienteContext);
   const { productos, setProductosTemp2 } = useContext(ProductosContext);
   const buttonClassname = clsx({
@@ -70,9 +76,35 @@ export default function CircularIntegration() {
     };
   }, []);
 
+  const pedirMotivoModificacion = async () => {
+    const { value, isConfirmed } = await Swal.fire({
+      title: `Modificar factura #${facturaModificar.id}`,
+      html: `Se <b>anulará</b> la factura #${facturaModificar.id} y se generará una nueva con fecha <b>${String(facturaModificar.fecha).substring(0, 10)}</b>.<br/>Indique el motivo:`,
+      input: 'text',
+      inputPlaceholder: 'Ej.: cliente cambió el producto',
+      showCancelButton: true,
+      confirmButtonText: 'Sí, modificar',
+      cancelButtonText: 'Cancelar',
+      inputValidator: (v) => (!v || !v.trim() ? 'El motivo es obligatorio' : undefined)
+    });
+    return isConfirmed ? value.trim() : null;
+  };
+
   const handleButtonClick = async () => {
+    let opciones = {};
+    if (facturaModificar) {
+      const error = validarModificacion();
+      if (error) {
+        Swal.fire({ icon: 'warning', title: 'Revise la factura', text: error });
+        return;
+      }
+      const motivo = await pedirMotivoModificacion();
+      if (!motivo) return;
+      opciones = { motivo };
+    }
+
     setLoading(true);
-    const estado = await guardarFactura();
+    const estado = await guardarFactura(opciones);
     setLoading(false);
 
     if (estado.status !== 200) {

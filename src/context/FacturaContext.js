@@ -26,6 +26,8 @@ const END_POINT = {
   guardarFactura: 'api/facturas',
   guardarProforma: 'api/proformas',
   obtenerFactura: 'api/facturas/impresion/reimpresion/',
+  sustituirFactura: (id) => `api/facturas/${id}/sustituir`,
+  formasPago: 'api/forma-pagos',
   obtenerProformas: 'api/proformas',
   obtenerProforma: 'api/proformas/obtener',
   eliminarProforma: 'api/proformas/eliminar/'
@@ -46,7 +48,8 @@ const FacturaProvider = (props) => {
     setProductos,
     productosTemp,
     setProductosTemp,
-    productosTemp2
+    productosTemp2,
+    setProductosTemp2
   } = useContext(ProductosContext);
   const { periodo } = useContext(PeriodoContext);
 
@@ -64,6 +67,112 @@ const FacturaProvider = (props) => {
   const [proformas, setProformas] = useState([]);
   const [proforma, setProforma] = useState([]);
   const [proformasTemp, setProformasTemp] = useState([]);
+  // Modo modificación: factura del histórico que se va a sustituir (null = venta normal).
+  const [facturaModificar, setFacturaModificar] = useState(null);
+
+  /**
+   * Carga en el POS una factura del histórico para modificarla.
+   * - row: fila del histórico (ver FacturasController::historiofacturas).
+   * - listaProductos: productos tal como vienen de la API (stock real actual).
+   * Las cantidades de la factura original se consideran "devueltas" en la base inmutable
+   * (productosTemp2), igual que una venta en curso: base = stock disponible, lista = base - carrito.
+   */
+  const cargarFacturaModificar = async (row, listaProductos = []) => {
+    const porId = {};
+    listaProductos.forEach((p) => { porId[p.id] = p; });
+
+    const devuelto = {};
+    const agrupados = {};
+    row.detalles.forEach((d) => {
+      const cantidad = +d.cantidad;
+      devuelto[d.idProducto] = (devuelto[d.idProducto] || 0) + cantidad;
+      const key = d.idProducto + '|' + d.precio_tipo;
+      if (agrupados[key]) {
+        agrupados[key].cantidad += cantidad;
+        agrupados[key].totalBruto = trunc(agrupados[key].totalBruto + +d.subtotal, 4);
+        agrupados[key].total = obtienePrecioBruto(agrupados[key].totalBruto);
+        return;
+      }
+      const p = porId[d.idProducto] || {};
+      const totalBruto = +d.subtotal;
+      agrupados[key] = {
+        cantidad,
+        id: d.idProducto,
+        nombre: p.nombre || d.producto,
+        precio_publico: p.precio_publico,
+        precio_tecnico: p.precio_tecnico,
+        precio_distribuidor: p.precio_distribuidor,
+        total: obtienePrecioBruto(totalBruto),
+        totalBruto,
+        tipoPrecio: d.precio_tipo,
+        stock: p.stock
+      };
+    });
+
+    const base = listaProductos.map((p) =>
+      devuelto[p.id] ? { ...p, stock: +p.stock + devuelto[p.id] } : p
+    );
+    setProductosTemp2(base);
+    setProductos([...listaProductos]);
+    setProductosTemp([...listaProductos]);
+
+    // Formas de pago (solo contado). El estado del POS las indexa por `nombre` de la forma de pago.
+    let fp = {};
+    if (!row.es_credito && row.formasPago?.length) {
+      try {
+        const resp = await API.get(END_POINT.formasPago);
+        const catalogo = resp.data || [];
+        row.formasPago.forEach((f) => {
+          const cat = catalogo.find((c) => c.id === f.forma_pago_id);
+          if (cat) {
+            const prev = fp[cat.nombre]?.valor || 0;
+            fp[cat.nombre] = { id: cat.id, valor: +prev + +f.valor };
+          }
+        });
+      } catch (e) {
+        fp = {};
+      }
+    }
+
+    const abonos = row.es_credito
+      ? (row.formasPago || []).reduce((s, f) => s + +f.valor, 0)
+      : 0;
+
+    setEsProforma(false);
+    setProductosFactura(Object.values(agrupados));
+    setObservacion(row.observacion || '');
+    setFormasPago(fp);
+    setCredito(!!row.es_credito);
+    setCreditoFP(false);
+    setFechaLimiteCredito(row.es_credito ? row.fecha_limite_credito || null : null);
+    setPermitirBotonCredito(true);
+    setFacturaModificar({
+      id: row.id,
+      fecha: row.fecha,
+      total: +row.total,
+      es_credito: !!row.es_credito,
+      abonos
+    });
+  };
+
+  // Devuelve un mensaje de error si la modificación no se puede guardar, o null.
+  const validarModificacion = () => {
+    if (productosFactura.length < 1) return 'No ha seleccionado productos aún.';
+    if (!currentCliente?.id) return 'Seleccione un cliente';
+    if (!credito) {
+      const suma = Object.values(formasPago).reduce((s, fp) => s + +(fp?.valor || 0), 0);
+      const sumaR = Math.round(suma * 100) / 100;
+      const totalR = Math.round(+totales.total * 100) / 100;
+      if (sumaR > 0 && sumaR !== totalR) {
+        return `La suma de las formas de pago ($${sumaR.toFixed(2)}) no coincide con el total de la factura ($${totalR.toFixed(2)}). Ajuste las formas de pago.`;
+      }
+    }
+    return null;
+  };
+
+  const cancelarModificacion = () => {
+    setFacturaModificar(null);
+  };
 
   const eliminarProforma = async (proforma) => {
     const response = await API.post(END_POINT.eliminarProforma + proforma.id);
@@ -515,6 +624,7 @@ const FacturaProvider = (props) => {
     setFechaLimiteCredito(null);
     setPermitirBotonCredito(true);
     setEsProforma(false);
+    setFacturaModificar(null);
     setProductos([...productosTemp2]);
     setProductosTemp([...productosTemp2]);
     setCurrentCliente({ cedula: '', nombres: '-SELECCIONE-' });
@@ -615,12 +725,64 @@ const FacturaProvider = (props) => {
   //
   // Guardar factura.
 
-  const guardarFactura = async () => {
+  // Modificación: anula la factura original y crea una nueva con su misma fecha/período (backend).
+  const guardarModificacion = async (motivo) => {
+    const detalles = productosFactura.map((detalle) => ({
+      producto_id: detalle.id,
+      cantidad: detalle.cantidad,
+      subtotal: detalle.totalBruto,
+      precio_tipo: detalle.tipoPrecio
+    }));
+
+    const payload = {
+      cabecera: {
+        cliente_id: currentCliente.id,
+        subtotal: totales.subtotal,
+        iva: totales.iva,
+        total: totales.total,
+        observacion: observacion,
+        es_credito: credito,
+        fecha_limite: credito ? fechaLimiteCredito : null
+      },
+      detalle: detalles,
+      formasPago: credito ? (creditoFP ? formasPago : {}) : formasPago,
+      motivo,
+      usuario: localStorage.getItem('nombres') || localStorage.getItem('user_id')
+    };
+
+    const response = await API.post(
+      END_POINT.sustituirFactura(facturaModificar.id),
+      payload
+    );
+
+    if (response.data.estado !== 200) {
+      return { status: 500, mensaje: response.data?.Message };
+    }
+
+    setFactura_id(response.data.factura.id);
+    setFechaFactura(response.data.factura.fecha);
+    setIsReload(true);
+    if (credito) setRecargarListaCreditos(true);
+    setFormasPago({});
+    setFacturaModificar(null);
+
+    return {
+      status: 200,
+      mensaje: response.data.Message,
+      codigoFac: response.data.factura.id
+    };
+  };
+
+  const guardarFactura = async (opciones = {}) => {
     if (productosFactura.length < 1)
       return { status: 500, mensaje: 'No ha seleccionado productos aún.' };
 
     if (currentCliente.cedula === '')
       return { status: 500, mensaje: 'Seleccione un cliente' };
+
+    if (facturaModificar) {
+      return guardarModificacion(opciones.motivo);
+    }
 
     if (esProforma) {
       const responseProforma = await guardarComoProforma();
@@ -751,6 +913,10 @@ const FacturaProvider = (props) => {
       <FacturaContext.Provider
         value={{
           fn_obtenerProforma,
+          facturaModificar,
+          cargarFacturaModificar,
+          cancelarModificacion,
+          validarModificacion,
           proforma, setProforma,
           productosFactura,
           setProductosFactura,

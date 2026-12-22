@@ -1,4 +1,5 @@
 import React, { useContext, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Grid,
   Card,
@@ -7,6 +8,7 @@ import {
   Container,
   Typography,
   Box,
+  Button,
   colors
 } from '@material-ui/core';
 import Swal from 'sweetalert2';
@@ -56,11 +58,14 @@ const useStyles = makeStyles((theme) => ({
 
 const PuntoVenta = () => {
   const classes = useStyles();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { ObtenerProductos, setProductos, buscarProductos, productosTemp } =
     useContext(ProductosContext);
   const { setCurrentCliente } = useContext(ClienteContext);
   const { periodoActivo, verificarPeriodoActivo } = useContext(PeriodoContext);
-  const { limpiarFactura } = useContext(FacturaContext);
+  const { limpiarFactura, facturaModificar, cargarFacturaModificar } =
+    useContext(FacturaContext);
 
   useEffect(() => {
     inicializarPuntoVenta();
@@ -99,8 +104,29 @@ const PuntoVenta = () => {
 
   const inicializarPuntoVenta = async () => {
     setCurrentCliente({ cedula: '', nombres: '-SELECCIONE-' });
-    await ObtenerProductos();
+    const listaProductos = await ObtenerProductos();
+
+    // Modo modificación: viene desde el histórico de facturas.
+    const row = location.state?.modificarFactura;
+    if (row) {
+      await cargarFacturaModificar(row, listaProductos || []);
+      setCurrentCliente({
+        id: row.cliente_id,
+        cedula: row.cedula,
+        nombres: row.cliente,
+        telefono: row.telefono
+      });
+      // Quitar el state para que un refresh no vuelva a cargar la factura.
+      navigate('/app/puntoventa', { replace: true, state: null });
+      return;
+    }
+
     await mostrarAlertaSiPeriodoAnteriorActivo();
+  };
+
+  const cancelarModificacion = () => {
+    limpiarFactura();
+    navigate('/app/facturas');
   };
 
   const mostrarAlertaSiPeriodoAnteriorActivo = async () => {
@@ -133,6 +159,33 @@ const PuntoVenta = () => {
             </Box>
           </CardContent>
         </Card>
+
+        {facturaModificar && (
+          <Box
+            mb={1}
+            p={1.5}
+            display="flex"
+            alignItems="center"
+            justifyContent="space-between"
+            style={{
+              backgroundColor: colors.amber[100],
+              border: `1px solid ${colors.amber[600]}`,
+              borderRadius: 4
+            }}
+          >
+            <Typography variant="body2" style={{ fontWeight: 600 }}>
+              Modificando factura #{facturaModificar.id} del{' '}
+              {String(facturaModificar.fecha).substring(0, 10)}: al guardar se
+              anulará y se generará una nueva con esa misma fecha.
+              {facturaModificar.es_credito && facturaModificar.abonos > 0 && (
+                <> Los abonos ya registrados (${facturaModificar.abonos.toFixed(2)}) se mantienen si la nueva sigue siendo crédito.</>
+              )}
+            </Typography>
+            <Button size="small" variant="outlined" onClick={cancelarModificacion}>
+              Cancelar modificación
+            </Button>
+          </Box>
+        )}
 
         {periodoActivo ? (
           <Grid container spacing={1}>

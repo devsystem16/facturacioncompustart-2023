@@ -39,6 +39,8 @@ import NumberFormatCustom from '../ValidationCurrency/ValidationCurrency';
 
 
 import CreditCardIcon from '@material-ui/icons/CreditCard';
+import SwapHorizIcon from '@material-ui/icons/SwapHoriz';
+import { useNavigate } from 'react-router-dom';
 import AttachMoneyIcon from '@material-ui/icons/AttachMoney';
 import AccountBalanceIcon from '@material-ui/icons/AccountBalance';
 import ReceiptIcon from '@material-ui/icons/Receipt';
@@ -368,8 +370,21 @@ function ModalConvertirCredito({ open, onClose, row, onSuccess }) {
   );
 }
 
+// Días hacia atrás en los que se permite modificar una factura (igual que Facturas::DIAS_MAX_MODIFICACION en backend).
+const DIAS_MAX_MODIFICACION = 30;
+
+const esModificable = (row) => {
+  if (!row.fecha || (row.estado || '').toLowerCase() === 'anulada') return false;
+  const fecha = new Date(String(row.fecha).replace(' ', 'T'));
+  const limite = new Date();
+  limite.setHours(0, 0, 0, 0);
+  limite.setDate(limite.getDate() - DIAS_MAX_MODIFICACION);
+  return fecha >= limite;
+};
+
 function Row(props) {
   const { row, imprimirFactura } = props;
+  const navigate = useNavigate();
 
   const [open, setOpen] = React.useState(false);
   const classes = useRowStyles();
@@ -494,7 +509,19 @@ function Row(props) {
             </span>
           )}
         </TableCell>
-        <TableCell align="right">{row.estado}</TableCell>
+        <TableCell align="right">
+          {row.estado}
+          {row.factura_origen_id && (
+            <div style={{ fontSize: 11, color: '#1976d2' }}>
+              Sustituye a #{row.factura_origen_id}
+            </div>
+          )}
+          {row.factura_sustituta_id && (
+            <div style={{ fontSize: 11, color: '#d32f2f' }} title={row.motivo_anulacion || ''}>
+              Sustituida por #{row.factura_sustituta_id}
+            </div>
+          )}
+        </TableCell>
 
         <TableCell align="right">
           {tienePermiso('facturas.reimprimir') && (
@@ -516,6 +543,16 @@ function Row(props) {
               title="Editar Forma de Pago"
               onClick={() => setOpenEditFP(true)}
               style={{ cursor: 'pointer', color: '#ff9800', marginLeft: 4 }}
+              fontSize="small"
+            />
+          )}
+          {tienePermiso('facturas.modificar') && esModificable(row) && (
+            <SwapHorizIcon
+              titleAccess="Modificar Factura (anula y genera una nueva con la misma fecha)"
+              onClick={() =>
+                navigate('/app/puntoventa', { state: { modificarFactura: row } })
+              }
+              style={{ cursor: 'pointer', color: '#00897b', marginLeft: 4 }}
               fontSize="small"
             />
           )}

@@ -35,6 +35,7 @@ const ProductosProvider = (props) => {
     setProductos(productos.data);
     setProductosTemp(productos.data);
     setProductosTemp2(productos.data);
+    return productos.data;
   };
 
   const guardarProducto = async (producto) => {
